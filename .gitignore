@@ -1,0 +1,19 @@
+# Unreal Engine generated files
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# IDE settings and generated solutions
+.idea/
+.vs/
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.user
+
+# Local credentials
+.env
+*.keystore
+*.pfx
