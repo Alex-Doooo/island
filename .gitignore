@@ -17,3 +17,7 @@ Saved/
 .env
 *.keystore
 *.pfx
+
+# Local project instructions and work log
+/AGENTS.md
+/PROCESS.md
