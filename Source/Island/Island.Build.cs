@@ -7,7 +7,11 @@ public class Island : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
         PrivateDependencyModuleNames.AddRange(new[] {
-            "InputCore", "EnhancedInput", "AIModule", "GameplayTags", "MotionWarping"
+            "InputCore", "EnhancedInput", "GameplayTags",
+            "AnimGraphRuntime", "MotionWarping", "PoseSearch", "Chooser",
+            "AnimationWarpingRuntime", "AnimationLocomotionLibraryRuntime", "BlendStack",
+            "AIModule", "GameplayTasks", "NavigationSystem",
+            "StateTreeModule", "GameplayStateTreeModule"
         });
     }
 }

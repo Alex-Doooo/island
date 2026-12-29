@@ -2,43 +2,20 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "AC_CombatComponent.h"
+#include "BPI_CombatInterface.h"
 #include "IslandCharacter.generated.h"
 
 class UInputAction;
 
-UCLASS(ClassGroup=Combat, meta=(BlueprintSpawnableComponent))
-class ISLAND_API UAC_CombatComponent : public UActorComponent
-{
-    GENERATED_BODY()
-public:
-    UFUNCTION(BlueprintCallable, Category="Combat")
-    bool TryDodge(FVector WorldDirection);
-
-    UPROPERTY(BlueprintReadOnly, Category="Combat")
-    bool bIsDodging = false;
-
-    UPROPERTY(BlueprintReadOnly, Category="Combat")
-    bool bDodgeInvulnerable = false;
-
-    UPROPERTY(EditAnywhere, Category="Combat")
-    TObjectPtr<UAnimMontage> DodgeMontage;
-
-    void Window(bool bOpen);
-    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-
-private:
-    void BlendOut(UAnimMontage*, bool);
-    void Finish(UAnimMontage*, bool);
-    bool bClosing = false;
-};
-
 UCLASS()
-class ISLAND_API AIslandCharacter : public ACharacter
+class ISLAND_API AIslandCharacter : public ACharacter, public IBPI_CombatInterface
 {
     GENERATED_BODY()
 public:
     AIslandCharacter();
+    virtual UAC_CombatComponent* GetCombatComponent_Implementation() const override { return Combat; }
+    virtual USkeletalMeshComponent* GetCombatMesh_Implementation() const override { return GetMesh(); }
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
     TObjectPtr<UAC_CombatComponent> Combat;
@@ -59,13 +36,4 @@ public:
     virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer) override;
 private:
     void Dodge();
-};
-
-UCLASS()
-class ISLAND_API UANS_Invulnerability : public UAnimNotifyState
-{
-    GENERATED_BODY()
-public:
-    virtual void NotifyBegin(USkeletalMeshComponent* Mesh, UAnimSequenceBase*, float, const FAnimNotifyEventReference&) override;
-    virtual void NotifyEnd(USkeletalMeshComponent* Mesh, UAnimSequenceBase*, const FAnimNotifyEventReference&) override;
 };

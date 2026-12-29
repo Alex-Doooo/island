@@ -2,8 +2,9 @@
 
 #if WITH_EDITOR
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "AIController.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -29,6 +30,53 @@ struct FDodgeTest
     bool bStrafed = false;
     bool bInitiallyStrafing = false;
     bool bRolled = false;
+    TWeakObjectPtr<AIslandCharacter> Enemy;
+    FVector EnemyStart;
+    bool bEnemyProtected = false;
+    bool bEnemyFinished = false;
+    bool bRegen = false;
+
+    static float Hit(AIslandCharacter* Target)
+    {
+        return UGameplayStatics::ApplyDamage(Target, 1.f, nullptr, nullptr, nullptr);
+    }
+
+    bool CheckEnemy(AIslandCharacter* Player, UWorld* World)
+    {
+        if (bEnemyFinished) return true;
+        if (Ticks == 1)
+        {
+            UClass* Type = LoadClass<AIslandCharacter>(nullptr, TEXT("/Game/Island/BP_EnemyBase.BP_EnemyBase_C"));
+            if (!Type) return false;
+            EnemyStart = Player->GetActorLocation() + FVector(0, -500, 5);
+            Enemy = World->SpawnActor<AIslandCharacter>(Type, EnemyStart, FRotator::ZeroRotator);
+        }
+        if (!Enemy.IsValid() || !Cast<AAIController>(Enemy->GetController()) ||
+            !Player->IsPlayerControlled() || World->GetFirstPlayerController()->GetViewTarget() != Player) return false;
+        auto* AICombat = IBPI_CombatInterface::Execute_GetCombatComponent(Enemy.Get());
+        if (!AICombat || AICombat == Player->Combat) return false;
+        if (Ticks < 10) return true;
+        if (Ticks == 10)
+        {
+            if (AICombat->TryDodgeToLocation(Enemy->GetActorLocation())) return false;
+            return AICombat->TryDodgeToLocation(EnemyStart + FVector(500, 50, 0));
+        }
+        if (AICombat->bIsInvulnerable)
+        {
+            bEnemyProtected = true;
+            if (Hit(Enemy.Get()) != 0) return false;
+        }
+        if (!AICombat->bIsDodging)
+        {
+            const FVector Travel = Enemy->GetActorLocation() - EnemyStart;
+            UE_LOG(LogTemp, Display, TEXT("IslandDodgeTest NPC travel=%s protected=%d stamina=%.1f"),
+                *Travel.ToString(), bEnemyProtected, AICombat->Stamina);
+            bEnemyFinished = bEnemyProtected && Travel.X > 100 && FMath::Abs(Travel.Y) < 30 &&
+                FMath::IsNearlyEqual(AICombat->Stamina, AICombat->MaxStamina - AICombat->DodgeCost) && Hit(Enemy.Get()) > 0;
+            return bEnemyFinished;
+        }
+        return Ticks < 110;
+    }
     double MaxPelvis = 0, MaxRoot = 0, MaxCamera = 0, MaxHeightChange = 0;
     double FloorHeight = 0;
 
@@ -92,9 +140,13 @@ struct FDodgeTest
         }
         if (Ticks == 234) Key(EKeys::MiddleMouseButton, false);
         if (Ticks == 245) bStrafed &= !Pawn->GetCharacterMovement()->bUseControllerDesiredRotation;
-        if (Ticks == 250) Key(EKeys::LeftAlt, true);
+        if (Ticks == 250)
+        {
+            bRegen = Pawn->Combat->Stamina >= Pawn->Combat->DodgeCost;
+            Key(EKeys::LeftAlt, true);
+        }
         if (Ticks == 253) Key(EKeys::LeftAlt, false);
-        if (Ticks > 250) bRolled |= Pawn->Combat->bDodgeInvulnerable;
+        if (Ticks > 250) bRolled |= Pawn->Combat->bIsInvulnerable;
         if (Ticks == 320)
         {
             UE_LOG(LogTemp, Display, TEXT("IslandDodgeTest run=%.1f sprint=%.1f jump=%d crouch=%d strafe=%d dodge=%d"),
@@ -103,7 +155,7 @@ struct FDodgeTest
                 MaxRoot, MaxPelvis, MaxCamera, MaxHeightChange);
             Finish(MaxRoot < 190 && MaxPelvis < 160 && MaxCamera < 800 && MaxHeightChange < 15 &&
                 RunSpeed > 100 && SprintSpeed > RunSpeed && bJumped && bCrouched &&
-                bStrafed && bRolled && !Pawn->Combat->bIsDodging);
+                bEnemyFinished && bRegen && bStrafed && bRolled && !Pawn->Combat->bIsDodging);
         }
     }
 
@@ -118,6 +170,7 @@ struct FDodgeTest
         AIslandCharacter* Pawn = Cast<AIslandCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0));
         if (++Ticks > 1500) return Finish(false);
         if (!Pawn) return;
+        if (!CheckEnemy(Pawn, World)) return Finish(false);
         CheckPose(Pawn);
         if (Step == 5) return CheckInput(Pawn);
         if (!Pawn->GetCharacterMovement()->IsMovingOnGround()) return;
@@ -126,13 +179,36 @@ struct FDodgeTest
         {
             Origin = Pawn->GetActorLocation();
             Heading = Pawn->GetActorForwardVector().RotateAngleAxis((Step % 4) * 90.f, FVector::UpVector);
-            if (!Combat->TryDodge(Heading) || Combat->TryDodge(Heading)) return Finish(false);
+            if (Step == 0)
+            {
+                // Transient stand-in for an attack, without a weapon asset dependency.
+                if (!Combat->AttackMontage)
+                {
+                    Combat->AttackMontage = DuplicateObject<UAnimMontage>(Combat->DodgeMontage, GetTransientPackage());
+                    if (!Combat->TriggerAttack()) return Finish(false);
+                    return;
+                }
+                auto* Anim = Pawn->GetMesh()->GetAnimInstance();
+                if (!Anim->Montage_IsPlaying(Combat->AttackMontage)) return Finish(false);
+                if (Anim->Montage_GetPosition(Combat->AttackMontage) < .1f) return;
+                Combat->SetComboWindow(true);
+                if (!Combat->bCanCombo || Combat->ComboIndex != 1) return Finish(false);
+            }
+            const float Before = Combat->Stamina;
+            if (!Combat->TryDodge(Heading) || Combat->TryDodge(Heading) || Combat->TriggerAttack() ||
+                Combat->bCanCombo || Combat->ComboIndex ||
+                !FMath::IsNearlyEqual(Combat->Stamina, Before - Combat->DodgeCost)) return Finish(false);
+            if (Step == 0)
+            {
+                if (Pawn->GetMesh()->GetAnimInstance()->Montage_IsActive(Combat->AttackMontage)) return Finish(false);
+                UE_LOG(LogTemp, Display, TEXT("IslandDodgeTest attack cancelled and combo cleared"));
+            }
             bStarted = true;
             return;
         }
-        if (Combat->bDodgeInvulnerable)
+        if (Combat->bIsInvulnerable)
         {
-            if (!Combat->bIsDodging || Pawn->TakeDamage(1, FDamageEvent(), nullptr, nullptr) != 0) return Finish(false);
+            if (!Combat->bIsDodging || Hit(Pawn) != 0) return Finish(false);
             if (!bSawProtection && Step == 4) Pawn->GetMesh()->GetAnimInstance()->Montage_Stop(.05f);
             bSawProtection = true;
         }
@@ -140,9 +216,14 @@ struct FDodgeTest
         const FVector Delta = Pawn->GetActorLocation() - Origin;
         UE_LOG(LogTemp, Display, TEXT("IslandDodgeTest step=%d heading=%s delta=%s protected=%d"),
             Step, *Heading.ToString(), *Delta.ToString(), bSawProtection);
-        if (!bSawProtection || Pawn->TakeDamage(1, FDamageEvent(), nullptr, nullptr) <= 0 ||
+        if (!bSawProtection || Hit(Pawn) <= 0 ||
             FVector::DotProduct(Delta, Heading) < (Step == 4 ? 10 : 100)) return Finish(false);
-        if (++Step == 5) Ticks = 0;
+        if (++Step == 5)
+        {
+            if (Combat->Stamina != 0 || Combat->TryDodge(Heading)) return Finish(false);
+            UE_LOG(LogTemp, Display, TEXT("IslandDodgeTest exhausted, repeat blocked"));
+            Ticks = 0;
+        }
         bStarted = false;
         bSawProtection = false;
     }
