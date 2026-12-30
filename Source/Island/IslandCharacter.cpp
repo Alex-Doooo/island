@@ -10,6 +10,13 @@ AIslandCharacter::AIslandCharacter()
 void AIslandCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
+    Input->BindKey(EKeys::One, IE_Pressed, this, &AIslandCharacter::Sword);
+    Input->BindKey(EKeys::Two, IE_Pressed, this, &AIslandCharacter::Club);
+    Input->BindKey(EKeys::Three, IE_Pressed, this, &AIslandCharacter::Bow);
+    Input->BindKey(EKeys::Zero, IE_Pressed, this, &AIslandCharacter::Unarm);
+    Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AIslandCharacter::Attack);
+    Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AIslandCharacter::Aim);
+    Input->BindKey(EKeys::RightMouseButton, IE_Released, this, &AIslandCharacter::StopAim);
     if (auto* Enhanced = Cast<UEnhancedInputComponent>(Input))
     {
         if (MoveAction) Enhanced->BindActionValue(MoveAction);
@@ -48,8 +55,8 @@ void AIslandCharacter::AddMovementInput(FVector Dir, float Scale, bool bForce)
 
 float AIslandCharacter::TakeDamage(float Amount, const FDamageEvent& Event, AController* Source, AActor* Causer)
 {
-    if (Combat->bIsInvulnerable) return 0.f;
+    if (Combat->bIsInvulnerable || Combat->Health <= 0) return 0.f;
     const float Applied = Super::TakeDamage(Amount, Event, Source, Causer);
-    if (Applied > 0.f) Combat->OnHitReact.Broadcast(Applied, Causer);
+    if (Applied > 0.f) Combat->ReceiveHit(Applied, Causer);
     return Applied;
 }

@@ -18,6 +18,6 @@ Saved/
 *.keystore
 *.pfx
 
-# Local project instructions and work log
-/AGENTS.md
-/PROCESS.md
+# Keep the local instructions and log visible in Unversioned Files.
+!/AGENTS.md
+!/PROCESS.md

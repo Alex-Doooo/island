@@ -5,6 +5,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
+#include "WeaponBase.h"
 
 static UAnimInstance* GetCombatAnimation(AActor* Owner)
 {
@@ -17,6 +18,7 @@ void UAC_CombatComponent::BeginPlay()
 {
     Super::BeginPlay();
     Stamina = MaxStamina;
+    if (Loadout.IsValidIndex(StartingWeapon)) Equip(Loadout[StartingWeapon]);
 }
 
 void UAC_CombatComponent::Regenerate()
@@ -31,37 +33,6 @@ void UAC_CombatComponent::SetComboWindow(bool bOpen)
     bCanCombo = bOpen && ActiveAttack.IsValid() && !bIsDodging;
 }
 
-void UAC_CombatComponent::ResetCombo(UAnimMontage* Montage, bool)
-{
-    if (Montage != ActiveAttack.Get()) return;
-    ActiveAttack.Reset();
-    ComboIndex = 0;
-    bCanCombo = false;
-}
-
-bool UAC_CombatComponent::TriggerAttack()
-{
-    auto* Anim = GetCombatAnimation(GetOwner());
-    if (!Anim || bIsDodging || !AttackMontage || AttackMontage == DodgeMontage) return false;
-    if (ActiveAttack.IsValid())
-    {
-        if (!bCanCombo || ActiveAttack.Get() != AttackMontage || !Anim->Montage_IsPlaying(AttackMontage)) return false;
-        const FName Next(*FString::Printf(TEXT("Attack_%02d"), ComboIndex + 1));
-        if (!AttackMontage->IsValidSectionName(Next)) return false;
-        bCanCombo = false;
-        ++ComboIndex;
-        Anim->Montage_JumpToSection(Next, AttackMontage);
-        return true;
-    }
-    if (Anim->IsAnyMontagePlaying() || Anim->Montage_Play(AttackMontage) <= 0.f) return false;
-    ActiveAttack = AttackMontage;
-    ComboIndex = 1;
-    FOnMontageBlendingOutStarted Out;
-    Out.BindUObject(this, &UAC_CombatComponent::ResetCombo);
-    Anim->Montage_SetBlendingOutDelegate(Out, AttackMontage);
-    return true;
-}
-
 bool UAC_CombatComponent::TryDodgeToLocation(FVector TacticalPoint)
 {
     if (!GetOwner()) return false;
@@ -72,7 +43,7 @@ bool UAC_CombatComponent::TryDodgeToLocation(FVector TacticalPoint)
 bool UAC_CombatComponent::TryDodge(FVector WorldDirection)
 {
     auto* Pawn = Cast<ACharacter>(GetOwner());
-    if (!Pawn || !DodgeMontage || bIsDodging || Pawn->bIsCrouched || WorldDirection.ContainsNaN() ||
+    if (Health <= 0 || !Pawn || !DodgeMontage || bIsDodging || Pawn->bIsCrouched || WorldDirection.ContainsNaN() ||
         Stamina < DodgeCost || !DodgeMontage->HasRootMotion() || !DodgeMontage->IsValidSlot(TEXT("FullBody")) ||
         !Pawn->GetCharacterMovement()->IsMovingOnGround()) return false;
     auto* Anim = GetCombatAnimation(Pawn);
@@ -129,6 +100,11 @@ void UAC_CombatComponent::Finish(UAnimMontage*, bool)
 {
     bIsInvulnerable = false;
     bIsDodging = false;
+    ScheduleRegen();
+}
+
+void UAC_CombatComponent::ScheduleRegen()
+{
     if (Stamina < MaxStamina && RegenPerSecond > 0)
         GetWorld()->GetTimerManager().SetTimer(RegenTimer, this, &UAC_CombatComponent::Regenerate,
             .1f, true, RegenDelay + .1f);
@@ -138,7 +114,8 @@ void UAC_CombatComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
     GetWorld()->GetTimerManager().ClearTimer(RegenTimer);
     bIsInvulnerable = bIsDodging = false;
-    ResetCombo(ActiveAttack.Get(), true);
+    GetWorld()->GetTimerManager().ClearTimer(ComboTimer);
+    if (Weapon) Weapon->Destroy();
     Super::EndPlay(Reason);
 }
 

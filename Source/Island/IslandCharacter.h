@@ -35,5 +35,13 @@ public:
     virtual void AddMovementInput(FVector Dir, float Scale, bool bForce) override;
     virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* InstigatorController, AActor* Causer) override;
 private:
+    void EquipIndex(int32 Index) { if (Combat->Loadout.IsValidIndex(Index)) Combat->Equip(Combat->Loadout[Index]); }
+    void Sword() { EquipIndex(0); }
+    void Club() { EquipIndex(1); }
+    void Bow() { EquipIndex(2); }
+    void Unarm() { Combat->Equip(nullptr); }
+    void Attack() { Combat->TriggerAttack(); }
+    void Aim() { Combat->bAiming = true; }
+    void StopAim() { Combat->bAiming = false; }
     void Dodge();
 };
