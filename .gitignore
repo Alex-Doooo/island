@@ -17,7 +17,3 @@ Saved/
 .env
 *.keystore
 *.pfx
-
-# Keep the local instructions and log visible in Unversioned Files.
-!/AGENTS.md
-!/PROCESS.md
